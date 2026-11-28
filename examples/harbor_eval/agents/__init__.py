@@ -7,6 +7,17 @@ from .pi import PrebuiltPi
 from .prebuilt import Prebuilt
 from .stirrup import PrebuiltStirrup
 
-PREBUILT: dict[str, Prebuilt] = {m.PREBUILT.name: m.PREBUILT for m in (mini_swe_agent, pi, opencode, codex, stirrup, hermes)}  # fmt: skip
+PREBUILT: dict[str, Prebuilt] = {
+    m.PREBUILT.name: m.PREBUILT for m in (mini_swe_agent, pi, opencode, codex, stirrup, hermes)
+}
 
-__all__ = ["PREBUILT", "Prebuilt", "PrebuiltCodex", "PrebuiltHermes", "PrebuiltMiniSweAgent", "PrebuiltOpenCode", "PrebuiltPi", "PrebuiltStirrup"]  # fmt: skip
+__all__ = [
+    "PREBUILT",
+    "Prebuilt",
+    "PrebuiltCodex",
+    "PrebuiltHermes",
+    "PrebuiltMiniSweAgent",
+    "PrebuiltOpenCode",
+    "PrebuiltPi",
+    "PrebuiltStirrup",
+]
