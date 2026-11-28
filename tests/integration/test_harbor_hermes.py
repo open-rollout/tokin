@@ -2,9 +2,11 @@ import asyncio
 import io
 import json
 import os
+import runpy
 import shlex
 import sys
 import tarfile
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -66,11 +68,13 @@ def shell(tmp_path):
         "    print('upstream output')\n"
         "    sys.exit(17 if os.environ['FAIL'] == '1' else 0)\n"
         "sys.exit(23) if os.environ['EXPORT_FAIL'] == '1' else None\n"
-        "Path(sys.argv[3]).write_text(json.dumps({'id': 'native-session', 'messages': []}) + '\\n')\n"
+        "print(json.dumps({'id': 'native-session', 'messages': []}))\n"
+        "Path(sys.argv[1]).write_text(json.dumps({'id': 'native-session', 'messages': []}) + '\\n')\n"
     )
-    cli = tmp_path / "bin" / "hermes"
-    cli.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(script))} "$@"\n')
-    cli.chmod(0o755)
+    for name in ("hermes", "hermes-export"):
+        cli = tmp_path / "bin" / name
+        cli.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(script))} "$@"\n')
+        cli.chmod(0o755)
     return tmp_path
 
 
@@ -146,21 +150,117 @@ def test_native_session_usage_populates_context_and_resume_delta(shell):
         "id": "native-id",
         "input_tokens": 200,
         "output_tokens": 40,
+        "tokin_usage": {"input_tokens": 350, "output_tokens": 70},
         "messages": [
             {"role": "user", "content": "write the file", "token_count": None},
             {"role": "assistant", "content": "done", "token_count": 20},
         ],
     }
+    session["tokin_messages"] = session["messages"]
     path = shell / "logs" / "hermes-session.jsonl"
-    path.write_text(json.dumps(session) + "\n")
+    ancestor = {**session, "id": "compression-ancestor", "input_tokens": 100, "output_tokens": 20}
+    path.write_text("\n".join(json.dumps(row) for row in (session, ancestor)) + "\n")
     context = AgentContext()
     agent.populate_context_post_run(context)
-    assert (context.n_input_tokens, context.n_output_tokens) == (200, 40)
+    assert (context.n_input_tokens, context.n_output_tokens) == (350, 70)
     agent._last_run_was_resume = True
-    session.update(input_tokens=300, output_tokens=60)
-    path.write_text(json.dumps(session) + "\n")
+    session.update(
+        id="compacted-native-id",
+        input_tokens=300,
+        output_tokens=60,
+        tokin_usage={"input_tokens": 500, "output_tokens": 100},
+    )
+    path.write_text("\n".join(json.dumps(row) for row in (session, ancestor)) + "\n")
     agent.populate_context_post_run(context)
-    assert (context.n_input_tokens, context.n_output_tokens) == (100, 20)
+    assert (context.n_input_tokens, context.n_output_tokens) == (150, 30)
+
+
+def test_trajectory_uses_the_native_display_projection(shell):
+    agent = PrebuiltHermes(logs_dir=shell / "logs", model_name="openai/policy", archive="unused")
+    first = {"role": "user", "content": "original"}
+    retained = {"role": "assistant", "content": "retained answer"}
+    latest = {"role": "assistant", "content": "new answer"}
+    rows = [
+        {
+            "id": "child",
+            "messages": [retained, latest],
+            "tokin_messages": [first, retained, latest],
+            "tokin_usage": {"input_tokens": 350, "output_tokens": 70},
+        },
+        {"id": "parent", "messages": [first, retained]},
+    ]
+    trajectory = agent._convert_hermes_session_to_atif("\n".join(json.dumps(row) for row in rows), "trial")
+    assert trajectory is not None
+    assert [step.message for step in trajectory.steps] == ["original", "retained answer", "new answer"]
+
+
+@pytest.mark.parametrize("failure", [None, "flush", "empty"])
+def test_export_includes_auxiliary_usage_once(tmp_path, monkeypatch, capsys, failure):
+    from examples.harbor_eval.agents import hermes
+
+    rows = [
+        {"id": "tip", "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 20, "cache_write_tokens": 5},
+        {"id": "root", "input_tokens": 80, "output_tokens": 10, "cache_read_tokens": 10, "cache_write_tokens": 0},
+    ]
+
+    def export_all(source, **projection):
+        assert source == "oneshot"
+        assert projection == {"include_compacted": True, "include_inactive": True}
+        return [] if failure == "empty" else rows
+
+    def auxiliary_usage_by_model_task(*, started_after):
+        assert started_after == 0
+        return [
+            {"input_tokens": 40, "output_tokens": 8, "cache_read_tokens": 5},
+            {"input_tokens": 7, "output_tokens": 2, "cache_read_tokens": 3},
+        ]
+
+    transcript = {"role": "assistant", "content": "current display"}
+
+    def read_transcript(session_id, request):
+        assert session_id == "tip"
+        assert request.view == "display" and request.include_lineage
+        return [SimpleNamespace(as_wire_row=lambda: transcript)]
+
+    store = SimpleNamespace(
+        usage=SimpleNamespace(flush_usage=lambda: failure != "flush"),
+        maintenance=SimpleNamespace(export_all=export_all),
+        usage_analytics=SimpleNamespace(auxiliary_usage_by_model_task=auxiliary_usage_by_model_task),
+        messages=SimpleNamespace(read_transcript=read_transcript),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "persistence.conversation.messages",
+        SimpleNamespace(TranscriptRead=SimpleNamespace, TranscriptView=SimpleNamespace(DISPLAY="display")),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "hermes_cli.session_export",
+        SimpleNamespace(
+            export_projection=lambda shown: {"include_compacted": not shown, "include_inactive": not shown},
+            to_legacy_export_dict=lambda row: dict(row),
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "persistence_assembly",
+        SimpleNamespace(open_persistence=lambda scope: nullcontext(store), profile_scope=lambda: "trial"),
+    )
+    output = tmp_path / "sessions.jsonl"
+    monkeypatch.setattr(sys, "argv", ["export.py", str(output)])
+    if failure:
+        message = "usage did not finish persisting" if failure == "flush" else "no oneshot session"
+        with pytest.raises(RuntimeError, match=message):
+            runpy.run_path(str(Path(hermes.__file__).with_name("hermes_export.py")))
+        assert not output.exists()
+    else:
+        runpy.run_path(str(Path(hermes.__file__).with_name("hermes_export.py")))
+        exported = [json.loads(line) for line in output.read_text().splitlines()]
+        assert exported == [
+            {**rows[0], "tokin_usage": {"input_tokens": 270, "output_tokens": 40}, "tokin_messages": [transcript]},
+            rows[1],
+        ]
+        assert json.loads(capsys.readouterr().out) == {"id": "tip"}
 
 
 def test_build_refuses_changed_summary_accounting_site(tmp_path, monkeypatch):

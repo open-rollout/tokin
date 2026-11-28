@@ -71,10 +71,15 @@ async def runner(monkeypatch, tmp_path):
             state.instruction = instruction
             if state.action is not None:
                 await state.action()
-            usage = TokenUsage(input=7, answer=4, reasoning=2)
-            return state.finish, [[AssistantMessage(token_usage=usage)]], {"token_usage": [usage]}
+            reply = await state.client.generate([], {})
+            return state.finish, [[reply]], {"token_usage": [reply.token_usage]}
 
     monkeypatch.setattr(module, "Agent", ControlledAgent)
+    monkeypatch.setattr(
+        module.ChatCompletionsClient,
+        "generate",
+        AsyncMock(return_value=AssistantMessage(token_usage=TokenUsage(input=7, answer=4, reasoning=2))),
+    )
     previous = signal.getsignal(signal.SIGTERM)
     try:
         yield state
@@ -182,6 +187,16 @@ def test_stirrup_harbor_reads_native_usage(adapter, tmp_path):
     agent.populate_context_post_run(context)
     assert (context.n_input_tokens, context.n_output_tokens) == (7, 6)
     assert context.metadata == {"retained": True, "stirrup_finished": False}
+
+
+async def test_stirrup_runner_counts_replies_outside_returned_history(runner):
+    async def action():
+        await runner.client.generate([], {})
+
+    runner.action = action
+    await runner.module.main()
+    result = json.loads((runner.logs / "result.json").read_text())
+    assert (result["n_input_tokens"], result["n_output_tokens"]) == (14, 12)
 
 
 async def test_stirrup_shell_uses_task_workspace_and_environment(runner, tmp_path):

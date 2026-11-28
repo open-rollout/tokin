@@ -44,7 +44,7 @@ def build(root: Path) -> None:
     shutil.copyfile(Path(__file__).with_name("stirrup_runner.py"), root / "run.py")
 
 
-PREBUILT = Prebuilt("stirrup", VERSION, SANDBOX, build)
+PREBUILT = Prebuilt("stirrup", f"{VERSION}-usage1", SANDBOX, build)
 
 
 class PrebuiltStirrupOptions(InstalledAgentOptions):

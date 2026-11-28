@@ -112,14 +112,19 @@ def build(root: Path) -> None:
         check=True,
     )
     (root / "bin").mkdir()
-    start = root / "bin" / "hermes"
     # sys.path is local to Hermes: terminal commands keep the task's cwd and Python environment.
-    code = f"import sys; sys.path.insert(0, '{SANDBOX}/source'); from hermes_cli.main import main; main()"
-    start.write_text(f'#!/bin/sh\nexec {SANDBOX}/python/bin/python3 -c {shlex.quote(code)} "$@"\n')
-    start.chmod(0o755)
+    for name, entry in (
+        ("hermes", "from hermes_cli.main import main; main()"),
+        ("hermes-export", f"import runpy; runpy.run_path('{SANDBOX}/export.py', run_name='__main__')"),
+    ):
+        start = root / "bin" / name
+        code = f"import sys; sys.path.insert(0, '{SANDBOX}/source'); {entry}"
+        start.write_text(f'#!/bin/sh\nexec {SANDBOX}/python/bin/python3 -c {shlex.quote(code)} "$@"\n')
+        start.chmod(0o755)
+    shutil.copyfile(Path(__file__).with_name("hermes_export.py"), root / "export.py")
 
 
-PREBUILT = Prebuilt("hermes", f"{VERSION}-{COMMIT[:12]}-usage2", SANDBOX, build)
+PREBUILT = Prebuilt("hermes", f"{VERSION}-{COMMIT[:12]}-usage5", SANDBOX, build)
 
 
 class PrebuiltHermesOptions(HermesOptions):
@@ -142,13 +147,23 @@ class PrebuiltHermes(Hermes):
         return f"printf '%s\\n' {shlex.quote(VERSION + ' (' + COMMIT + ')')}"
 
     def _convert_hermes_session_to_atif(self, jsonl_text: str, session_id: str) -> Trajectory | None:
-        trajectory = super()._convert_hermes_session_to_atif(jsonl_text, session_id)
+        sessions = [json.loads(line) for line in jsonl_text.splitlines() if line.strip()]
+        trajectory = super()._convert_hermes_session_to_atif(
+            json.dumps({"messages": sessions[0]["tokin_messages"]}), session_id
+        )
         if trajectory and trajectory.final_metrics:
-            # This pinned CLI exports usage on the session, while Harbor reads it from individual messages.
-            sessions = [json.loads(line) for line in jsonl_text.splitlines() if line.strip()]
-            trajectory.final_metrics.total_prompt_tokens = sum(session["input_tokens"] for session in sessions)
-            trajectory.final_metrics.total_completion_tokens = sum(session["output_tokens"] for session in sessions)
+            # Session and auxiliary usage share one cumulative total for Harbor's resume delta.
+            usage = sessions[0]["tokin_usage"]
+            trajectory.final_metrics.total_prompt_tokens = usage["input_tokens"]
+            trajectory.final_metrics.total_completion_tokens = usage["output_tokens"]
         return trajectory
+
+    def populate_context_post_run(self, context: AgentContext) -> None:
+        previous = self._reported_session_metrics
+        if self._last_run_was_resume and previous is not None:
+            # Compaction rotates native IDs, but usage remains cumulative within this trial's profile.
+            self._reported_session_metrics = (None, previous[1], previous[2])
+        super().populate_context_post_run(context)
 
     @with_prompt_template
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
@@ -218,10 +233,7 @@ class PrebuiltHermes(Hermes):
             try:
                 exported = await self.exec_as_agent(
                     environment,
-                    command=(
-                        f"{SANDBOX}/bin/hermes sessions export /logs/agent/hermes-session.jsonl --source oneshot && "
-                        "head -n 1 /logs/agent/hermes-session.jsonl"
-                    ),
+                    command=f"{SANDBOX}/bin/hermes-export /logs/agent/hermes-session.jsonl",
                     env=env,
                     timeout_sec=30,
                 )

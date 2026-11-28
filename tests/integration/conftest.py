@@ -17,8 +17,6 @@ from tokin.server import Server
 
 @pytest.fixture
 async def live(request, tmp_path, monkeypatch):
-    from stirrup.clients.chat_completions_client import ChatCompletionsClient
-
     model = os.environ.get("TOKIN_TEST_MODEL", "Qwen/Qwen3-0.6B")
     monkeypatch.chdir(tmp_path)
     thinking = getattr(request, "param", False)
@@ -57,12 +55,16 @@ async def live(request, tmp_path, monkeypatch):
                 await asyncio.sleep(0.05)
         async with httpx2.AsyncClient(base_url=url) as http:
 
-            def client(sid, *, max_retries=0):
-                result = ChatCompletionsClient(
+            def client(sid, *, max_retries=0, max_tokens=512, client_type=None):
+                if client_type is None:
+                    from stirrup.clients.chat_completions_client import ChatCompletionsClient
+
+                    client_type = ChatCompletionsClient
+                result = client_type(
                     model=model,
                     base_url=f"{url}/sessions/{sid}/v1",
                     api_key="tokin",
-                    max_tokens=512,
+                    max_tokens=max_tokens,
                     context_window_tokens=4096,
                     max_retries=max_retries,
                     timeout=120,

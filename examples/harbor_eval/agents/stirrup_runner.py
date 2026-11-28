@@ -7,7 +7,7 @@ import signal
 from pathlib import Path
 
 from pydantic import BaseModel, Field
-from stirrup import Agent, Tool
+from stirrup import Agent, AssistantMessage, ChatMessage, Tool
 from stirrup.clients.chat_completions_client import ChatCompletionsClient
 from stirrup.tools.code_backends.base import CommandResult, format_result
 from stirrup.utils.logging import AgentLogger
@@ -15,6 +15,18 @@ from stirrup.utils.logging import AgentLogger
 
 class Command(BaseModel):
     cmd: str = Field(description="Shell command to execute with bash in the task workspace.")
+
+
+class RecordedClient(ChatCompletionsClient):
+    n_input_tokens = 0
+    n_output_tokens = 0
+
+    async def generate(self, messages: list[ChatMessage], tools: dict[str, Tool]) -> AssistantMessage:
+        reply = await super().generate(messages, tools)
+        # History metadata omits summary requests and replies removed by compaction recovery.
+        self.n_input_tokens += reply.token_usage.input
+        self.n_output_tokens += reply.token_usage.output
+        return reply
 
 
 async def main() -> None:
@@ -85,7 +97,7 @@ async def main() -> None:
             stderr = f"Command timed out after {args.command_timeout} seconds.\n{stderr}"
         return format_result(CommandResult(process.returncode, stdout, stderr, error_kind=error))
 
-    client = ChatCompletionsClient(
+    client = RecordedClient(
         model=args.model,
         base_url=os.environ["OPENAI_BASE_URL"],
         api_key=os.environ["OPENAI_API_KEY"],
@@ -113,12 +125,11 @@ async def main() -> None:
             ),
             logger=AgentLogger(show_spinner=False),
         )
-        finish, history, metadata = await agent.run(args.instruction)
-    usage = metadata["token_usage"]
+        finish, history, _ = await agent.run(args.instruction)
     result = {
         "finished": finish is not None,
-        "n_input_tokens": sum(value.input for value in usage),
-        "n_output_tokens": sum(value.output for value in usage),
+        "n_input_tokens": client.n_input_tokens,
+        "n_output_tokens": client.n_output_tokens,
     }
     (args.log_dir / "result.json").write_text(json.dumps(result, indent=2))
     (args.log_dir / "messages.json").write_text(
