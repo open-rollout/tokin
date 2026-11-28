@@ -68,8 +68,8 @@ class Session:
         It is the deepest turn whose path they begin with and add to, the latest on a tie:
 
         - a root matches only the `tools` it was rendered with: they render into its first prompt;
-        - a reply matches by its text, reasoning and tool call ids, an empty text however written: harnesses echo
-          those as served;
+        - a reply matches by its text, reasoning and tool call ids, text-only parts joined and an empty text however
+          written: harnesses echo those as served;
         - a call's name and arguments are not compared: harnesses rewrite them (pi `{}`, opencode `invalid`), and the
           ids the model sampled stand for them;
         - a turn cut at `length` continues nothing: it ends before its stop id, so a request that keeps its reply
@@ -82,8 +82,14 @@ class Session:
             if kept["role"] != "assistant":
                 return kept == sent
             echo = cast(AssistantMessage, sent)
+            contents = []
+            for message in (kept, echo):
+                content = message.get("content")
+                if isinstance(content, list) and all(part["type"] == "text" for part in content):
+                    content = "".join(part["text"] for part in content if part["type"] == "text")
+                contents.append(content or None)
             return (
-                (kept.get("content") or None) == (echo.get("content") or None)
+                contents[0] == contents[1]
                 and kept.get("reasoning_content") == echo.get("reasoning_content")
                 and [c["id"] for c in kept.get("tool_calls") or []] == [c["id"] for c in echo.get("tool_calls") or []]
             )

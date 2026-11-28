@@ -47,6 +47,12 @@ BENCHMARKS = {
 # answers as the one it fronts whatever the name, and its defaults in `kwargs`, which `--agent-kwargs` replaces key
 # by key.
 AGENTS: dict[str, dict[str, Any]] = {
+    "hermes": {"import_path": "agents:PrebuiltHermes", "model": "openai/policy", "kwargs": {}},
+    "stirrup": {
+        "import_path": "agents:PrebuiltStirrup",
+        "model": "policy",
+        "kwargs": {"context_window": 262144},
+    },
     # mini-swe-agent defaults to 30 s a command and no step limit.
     "mini-swe-agent": {
         "import_path": "agents:PrebuiltMiniSweAgent",

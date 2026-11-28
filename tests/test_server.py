@@ -37,6 +37,24 @@ async def test_a_session_serves_chat_completions(serve):
     assert completion.choices[0].message.content == "ok" and completion.choices[0].finish_reason == "stop"
 
 
+async def test_text_parts_preserve_continuation_and_branches(gateway):
+    g = gateway(said("ok"), said("ok"), said("ok"), said("ok"))
+    server = Server(g)
+    http = over(server)
+    sid = await Session.open(http)
+    client = await harness(http, sid)
+    await client.chat.completions.create(model="m", messages=[USER])
+    echo = {"role": "assistant", "content": [{"type": "text", "text": "o"}, {"type": "text", "text": "k"}]}
+    history = [USER, echo, {"role": "user", "content": "again"}]
+    await client.chat.completions.create(model="m", messages=history)
+    await client.chat.completions.create(model="m", messages=[*history, echo, {"role": "user", "content": "next"}])
+    await client.chat.completions.create(model="m", messages=[USER, echo, {"role": "user", "content": "other"}])
+    session = server.sessions[sid]
+    assert [t.parent for t in session.turns] == [None, 0, 1, 0]
+    for turn, (ids, _) in zip(session.turns, g.engine.calls, strict=True):
+        assert ids == session.rollout(turn.parent).token_ids + turn.prompt.token_ids
+
+
 async def test_a_session_serves_responses(serve):
     response = await (await harness(serve(said("ok")))).responses.create(model="m", input=[{"type": "message", **USER}])
     assert response.id.startswith("resp_") and response.output_text == "ok"

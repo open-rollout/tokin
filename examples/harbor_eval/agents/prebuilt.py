@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import platform
+import shlex
 import tarfile
 import tempfile
 from collections.abc import Callable
@@ -8,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harbor.environments.base import BaseEnvironment
+from harbor.environments.docker.docker import DockerEnvironment
 from harbor.environments.e2b import E2BEnvironment
 
 # Bumped when a build changes, so an archive cached from before it is built again.
@@ -41,21 +43,25 @@ class Prebuilt:
         return path
 
     async def carry(self, environment: BaseEnvironment, path: str) -> None:
-        """Unpack the tarball at `path` into the e2b sandbox of `environment`, which must be an e2b one.
+        """Unpack the tarball at `path` into a started e2b or Docker environment.
 
         Streamed, with room to finish: Harbor's `upload_file` reads a file whole on the event loop and keeps e2b's
         default request timeout, which a wide launch of these uploads outlasts.
         """
-        sandbox = environment._sandbox if isinstance(environment, E2BEnvironment) else None
-        if sandbox is None:
-            raise RuntimeError(
-                f"a prebuilt agent unpacks into a started e2b sandbox, not {type(environment).__name__}'s"
-            )
         remote = f"/tmp/{Path(path).name}"
-        with open(path, "rb") as data:  # noqa: ASYNC230  # a file e2b reads a chunk at a time as it uploads
-            await sandbox.files.write(remote, data, user="root", request_timeout=900)
+        if isinstance(environment, E2BEnvironment):
+            sandbox = environment._sandbox
+            if sandbox is None:
+                raise RuntimeError("a prebuilt agent unpacks into a started e2b sandbox")
+            with open(path, "rb") as data:  # noqa: ASYNC230  # e2b streams this upload
+                await sandbox.files.write(remote, data, user="root", request_timeout=900)
+        elif isinstance(environment, DockerEnvironment):
+            await environment.upload_file(path, remote)
+        else:
+            raise RuntimeError(f"a prebuilt agent needs an e2b or Docker environment, not {type(environment).__name__}")
+        quoted = shlex.quote(remote)
         unpacked = await environment.exec(
-            f"tar -C / -xzf {remote} && rm {remote} && chmod -R a+rX {self.sandbox}", user="root"
+            f"tar -C / -xzf {quoted} && rm {quoted} && chmod -R a+rX {shlex.quote(self.sandbox)}", user="root"
         )
         if unpacked.return_code:
             raise RuntimeError(f"the {self.name} archive did not unpack: {unpacked.stdout}{unpacked.stderr}")
