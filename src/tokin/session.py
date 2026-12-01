@@ -10,7 +10,7 @@ import httpx2
 import numpy as np
 from safetensors.numpy import load, save
 
-from .messages import AssistantMessage, Message, ToolSchema
+from .messages import AssistantMessage, Message, ToolSchema, join_text_parts
 from .rollout import (
     FinishReason,
     Generation,
@@ -83,7 +83,7 @@ class Session:
                 return kept == sent
             echo = cast(AssistantMessage, sent)
             return (
-                (kept.get("content") or None) == (echo.get("content") or None)
+                (join_text_parts(kept.get("content")) or None) == (join_text_parts(echo.get("content")) or None)
                 and kept.get("reasoning_content") == echo.get("reasoning_content")
                 and [c["id"] for c in kept.get("tool_calls") or []] == [c["id"] for c in echo.get("tool_calls") or []]
             )

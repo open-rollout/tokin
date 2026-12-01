@@ -22,6 +22,7 @@ from ..messages import (
     ToolCall,
     ToolSchema,
     UserMessage,
+    join_text_parts,
 )
 from ..rollout import FinishReason, Generation
 from ..tool_parsers import get_tool_parser
@@ -128,8 +129,8 @@ class ChatTemplate:
         copies = cast(list[dict[str, Any]], copy.deepcopy(messages))
         # Only a string is content every template reads; Qwen3's renders a list of parts as nothing.
         for m in (m for m in copies if isinstance(m.get("content"), list)):
-            if all(part["type"] == "text" for part in m["content"]):
-                m["content"] = "".join(part["text"] for part in m["content"])
+            m["content"] = join_text_parts(m["content"])
+            if not isinstance(m["content"], list):
                 continue
             if any(part["type"] not in ("text", "image_url") for part in m["content"]):
                 raise ChatTemplateError("only text and image_url content is supported")
