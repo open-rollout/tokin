@@ -10,7 +10,7 @@ import httpx2
 import numpy as np
 from safetensors.numpy import load, save
 
-from .messages import AssistantMessage, Message, ToolSchema
+from .messages import AssistantMessage, Message, ToolSchema, join_text_parts
 from .rollout import (
     FinishReason,
     Generation,
@@ -68,8 +68,8 @@ class Session:
         It is the deepest turn whose path they begin with and add to, the latest on a tie:
 
         - a root matches only the `tools` it was rendered with: they render into its first prompt;
-        - a reply matches by its text, reasoning and tool call ids, an empty text however written: harnesses echo
-          those as served;
+        - a reply matches by its text, reasoning and tool call ids, its text-only parts joined and an empty text
+          however written: harnesses echo those as served;
         - a call's name and arguments are not compared: harnesses rewrite them (pi `{}`, opencode `invalid`), and the
           ids the model sampled stand for them;
         - a turn cut at `length` continues nothing: it ends before its stop id, so a request that keeps its reply
@@ -83,7 +83,7 @@ class Session:
                 return kept == sent
             echo = cast(AssistantMessage, sent)
             return (
-                (kept.get("content") or None) == (echo.get("content") or None)
+                (join_text_parts(kept.get("content")) or None) == (join_text_parts(echo.get("content")) or None)
                 and kept.get("reasoning_content") == echo.get("reasoning_content")
                 and [c["id"] for c in kept.get("tool_calls") or []] == [c["id"] for c in echo.get("tool_calls") or []]
             )

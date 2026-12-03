@@ -21,6 +21,13 @@ class AssistantMessage(_AssistantMessage, total=False):
 type PromptMessage = DeveloperMessage | SystemMessage | UserMessage | ToolMessage
 type Message = PromptMessage | AssistantMessage
 
+
+def join_text_parts(content: object) -> object:
+    if isinstance(content, list) and all(part["type"] == "text" for part in content):
+        return "".join(part["text"] for part in content)
+    return content
+
+
 __all__ = [
     "AssistantMessage",
     "DeveloperMessage",
@@ -32,4 +39,5 @@ __all__ = [
     "ToolMessage",
     "ToolSchema",
     "UserMessage",
+    "join_text_parts",
 ]
