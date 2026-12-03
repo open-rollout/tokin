@@ -86,6 +86,19 @@ CALLED = {
 
 
 class TestAttach:
+    @pytest.mark.parametrize("parts", [["ok"], ["o", "k"]])
+    def test_matches_equivalent_text_parts(self, parts):
+        reply = {**CALLED, "content": [{"type": "text", "text": text} for text in parts]}
+        s = Session(turns=[turn([1], [2], [USER, CALLED])])
+        assert s.attach([USER, reply, RESULT], None) == 0
+        s = Session(turns=[turn([1], [2], [USER, reply])])
+        assert s.attach([USER, CALLED, RESULT], None) == 0
+
+    def test_refusal_parts_are_not_text(self):
+        reply = {**CALLED, "content": [{"type": "text", "text": "ok"}, {"type": "refusal", "refusal": "no"}]}
+        s = Session(turns=[turn([1], [2], [USER, CALLED])])
+        assert s.attach([USER, reply, RESULT], None) is None
+
     def test_continues_the_turn_its_path_ends_at(self):
         s = Session(turns=[turn([1], [2], [USER, CALLED])])
         assert s.attach([USER, CALLED, RESULT], None) == 0
