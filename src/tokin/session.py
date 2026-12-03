@@ -68,8 +68,8 @@ class Session:
         It is the deepest turn whose path they begin with and add to, the latest on a tie:
 
         - a root matches only the `tools` it was rendered with: they render into its first prompt;
-        - a reply matches by its text, reasoning and tool call ids, an empty text however written: harnesses echo
-          those as served;
+        - a reply matches by its text, reasoning and tool call ids, its text-only parts joined and an empty text
+          however written: harnesses echo those as served;
         - a call's name and arguments are not compared: harnesses rewrite them (pi `{}`, opencode `invalid`), and the
           ids the model sampled stand for them;
         - a turn cut at `length` continues nothing: it ends before its stop id, so a request that keeps its reply
