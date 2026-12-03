@@ -47,6 +47,7 @@ BENCHMARKS = {
 # answers as the one it fronts whatever the name, and its defaults in `kwargs`, which `--agent-kwargs` replaces key
 # by key.
 AGENTS: dict[str, dict[str, Any]] = {
+    "stirrup": {"import_path": "agents:PrebuiltStirrup", "model": "policy", "kwargs": {}},
     # mini-swe-agent defaults to 30 s a command and no step limit.
     "mini-swe-agent": {
         "import_path": "agents:PrebuiltMiniSweAgent",
