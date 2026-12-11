@@ -90,6 +90,7 @@ AGENTS: dict[str, dict[str, Any]] = {
             "config": {"features": {"view_image": False, "multi_agent": False, "goals": False}},
         },
     },
+    "stirrup": {"import_path": "agents:PrebuiltStirrup", "model": "policy", "kwargs": {}},
 }
 # A sample that failed outside the policy runs again, since that biases nothing: the sandbox's connection dropping
 # (exit -1), the sandbox dying under the agent (exit 135), Harbor finding no reward, or the verifier timing out.

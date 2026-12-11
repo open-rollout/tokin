@@ -11,7 +11,7 @@ from harbor.environments.base import BaseEnvironment
 from harbor.environments.e2b import E2BEnvironment
 
 # Bumped when a build changes, so an archive cached from before it is built again.
-REVISION = 2
+REVISION = 3
 
 
 @dataclass(frozen=True)

@@ -30,7 +30,7 @@ python examples/harbor_eval/run.py --benchmark terminal-bench-2.1 --agent pi --s
 | Option | Values |
 |---|---|
 | `--benchmark` | `terminal-bench-2.1`, `swebench-verified` |
-| `--agent` | `mini-swe-agent`, `pi`, `opencode`, `codex` |
+| `--agent` | `mini-swe-agent`, `pi`, `opencode`, `codex`, `stirrup` |
 | `--samples` | samples per task, pass@k up to it |
 
 `--help` lists the rest. Running the same command again resumes.
@@ -38,11 +38,15 @@ python examples/harbor_eval/run.py --benchmark terminal-bench-2.1 --agent pi --s
 Codex compacts its history at 90% of the context it is told, 262,144 tokens by default; against an engine serving
 another, pass it: `--agent-kwargs '{"context_window": 65536}'`.
 
+Stirrup uses `code_exec` and `finish`, with an 8,192-token output budget; match a smaller engine with
+`--agent-kwargs '{"context_window": 4096, "max_tokens": 512}'`.
+
 ## How it works
 
 - **Sandbox:** each sandbox reaches tokin through a reverse tunnel (`sandbox.py`).
 - **Harnesses:** each is installed from a prebuilt archive rather than in every sandbox (`agents/`). An archive
   changes how its harness is installed, not what it does, apart from the patches commented in its module.
+  Stirrup has no CLI; its archive includes a runner using the task's working directory.
 
 ## Output
 

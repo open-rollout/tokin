@@ -105,10 +105,12 @@ class TunneledE2BEnvironment(E2BEnvironment):
             user="root",
         )
         log = await asyncio.to_thread(open, self.trial_paths.trial_dir / "tunnel.log", "ab")
+        headers = ["--header", f"e2b-traffic-access-token: {token}"] if (token := sandbox.traffic_access_token) else []
         with log:
             self.client = await asyncio.create_subprocess_exec(
                 self.chisel["host"],
                 "client",
+                *headers,
                 "--auth",
                 auth,
                 "--keepalive",
