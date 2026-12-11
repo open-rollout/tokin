@@ -47,7 +47,6 @@ BENCHMARKS = {
 # answers as the one it fronts whatever the name, and its defaults in `kwargs`, which `--agent-kwargs` replaces key
 # by key.
 AGENTS: dict[str, dict[str, Any]] = {
-    "hermes": {"import_path": "agents:PrebuiltHermes", "model": "openai/policy", "kwargs": {}},
     # mini-swe-agent defaults to 30 s a command and no step limit.
     "mini-swe-agent": {
         "import_path": "agents:PrebuiltMiniSweAgent",
@@ -91,6 +90,7 @@ AGENTS: dict[str, dict[str, Any]] = {
             "config": {"features": {"view_image": False, "multi_agent": False, "goals": False}},
         },
     },
+    "hermes": {"import_path": "agents:PrebuiltHermes", "model": "policy", "kwargs": {}},
 }
 # A sample that failed outside the policy runs again, since that biases nothing: the sandbox's connection dropping
 # (exit -1), the sandbox dying under the agent (exit 135), Harbor finding no reward, or the verifier timing out.

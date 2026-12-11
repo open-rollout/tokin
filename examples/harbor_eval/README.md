@@ -40,7 +40,7 @@ another, pass it: `--agent-kwargs '{"context_window": 65536}'`.
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) uses `terminal,file` tools and a 262,144-token context
 window; match the engine with `--agent-kwargs '{"context_window": 65536}'` (at least 64,000).
-Harbor-supplied MCP servers, skill directories, and native config are refused.
+Harbor refuses supplied MCP servers and skill directories for this adapter.
 
 ## How it works
 

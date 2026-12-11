@@ -85,8 +85,7 @@ class PrebuiltHermes(Hermes):
 
     options_model: ClassVar[type[HermesOptions]] = PrebuiltHermesOptions
     options: PrebuiltHermesOptions
-    capabilities = AgentCapabilities(atif=True, resume=True)
-    _native_session_id: str | None = None
+    capabilities = AgentCapabilities(atif=True)
 
     async def install(self, environment: BaseEnvironment) -> None:
         await PREBUILT.carry(environment, self.options.archive)
@@ -96,11 +95,9 @@ class PrebuiltHermes(Hermes):
 
     @with_prompt_template
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
-        if self.mcp_servers or self.skills_dir:
-            raise ValueError("Hermes through tokin does not support Harbor MCP servers or skills directories")
-        if not self.model_name or not self.model_name.startswith("openai/"):
-            raise ValueError("Hermes through tokin requires an openai/model name")
-        model = self.model_name.removeprefix("openai/")
+        if not self.model_name:
+            raise ValueError("Hermes through tokin requires a model name")
+        model = self.model_name
         config = {
             "model": {
                 "default": model,
@@ -120,41 +117,21 @@ class PrebuiltHermes(Hermes):
             env=env,
             timeout_sec=10,
         )
-        resume = ""
-        if self._resume:
-            if self._native_session_id is None:
-                raise RuntimeError("Cannot resume Hermes without an exported native session ID")
-            resume = f"--resume {shlex.quote(self._native_session_id)}"
-        failure: BaseException | None = None
         try:
             await self.exec_as_agent(
                 environment,
                 command=(
                     ': "${OPENAI_API_BASE:?required}" "${OPENAI_API_KEY:?required}" && '
-                    'export OPENAI_BASE_URL="$OPENAI_API_BASE" && '
                     f'{SANDBOX}/bin/hermes --yolo chat -Q --provider custom --base-url "$OPENAI_API_BASE" '
-                    f'--model {shlex.quote(model)} {self.build_cli_flags()} {resume} --query="$HARBOR_INSTRUCTION" '
+                    f'--model {shlex.quote(model)} {self.build_cli_flags()} --query="$HARBOR_INSTRUCTION" '
                     "2>&1 | tee /logs/agent/hermes.txt"
                 ),
                 env=env,
             )
-        except BaseException as error:
-            failure = error
-            raise
         finally:
-            try:
-                code = 'import json; print(json.loads(open("/logs/agent/hermes-session.jsonl").readline())["id"])'
-                exported = await self.exec_as_agent(
-                    environment,
-                    command=(
-                        f"{SANDBOX}/bin/hermes sessions export /logs/agent/hermes-session.jsonl --source oneshot && "
-                        f"{SANDBOX}/python/bin/python3 -c {shlex.quote(code)}"
-                    ),
-                    env=env,
-                    timeout_sec=30,
-                )
-                self._native_session_id = exported.stdout.strip().splitlines()[-1]
-            except BaseException as error:
-                if failure is None:
-                    raise
-                failure.add_note(f"Hermes session export also failed: {error}")
+            await self.exec_as_agent(
+                environment,
+                command=f"{SANDBOX}/bin/hermes sessions export /logs/agent/hermes-session.jsonl --source oneshot",
+                env=env,
+                timeout_sec=30,
+            )
