@@ -39,19 +39,19 @@ async def main() -> None:
             env=shell_env,
             start_new_session=True,
         )
-        error = None
         try:
             stdout, stderr = await asyncio.wait_for(process.communicate(), args.command_timeout)
+            result = CommandResult(process.returncode, stdout.decode(errors="replace"), stderr.decode(errors="replace"))
         except BaseException as exc:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
             await process.wait()
             if not isinstance(exc, TimeoutError):
                 raise
-            stdout, stderr, error = b"", f"Command timed out after {args.command_timeout} seconds.".encode(), "timeout"
-        return format_result(
-            CommandResult(process.returncode, stdout.decode(errors="replace"), stderr.decode(errors="replace"), error)
-        )
+            result = CommandResult(
+                process.returncode, "", f"Command timed out after {args.command_timeout} seconds.", "timeout"
+            )
+        return format_result(result)
 
     client = ChatCompletionsClient(
         model=args.model,
