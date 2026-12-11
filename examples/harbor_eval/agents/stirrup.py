@@ -17,12 +17,13 @@ from uv import find_uv_bin
 from .prebuilt import Prebuilt
 
 VERSION = "0.2.2"
+PYTHON = "3.12.16"
 SANDBOX = "/opt/tokin-stirrup"
 
 
 def build(root: Path) -> None:
     uv = find_uv_bin()
-    subprocess.run([uv, "python", "install", "3.12", "--install-dir", str(root / "pythons")], check=True)
+    subprocess.run([uv, "python", "install", PYTHON, "--install-dir", str(root / "pythons")], check=True)
     release = next(p for p in (root / "pythons").glob("cpython-3.12*") if p.is_dir() and not p.is_symlink())
     release.rename(root / "python")
     shutil.rmtree(root / "pythons")

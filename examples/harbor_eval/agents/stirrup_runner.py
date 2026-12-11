@@ -26,6 +26,7 @@ async def main() -> None:
     args = parser.parse_args()
     task = asyncio.current_task()
     assert task is not None
+    # SIGTERM must cancel the task so cleanup kills commands in their separate process groups.
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, task.cancel)
     # Commands inherit the task environment without the model endpoint and credentials.
     shell_env = {key: value for key, value in os.environ.items() if not key.startswith("OPENAI_")}
